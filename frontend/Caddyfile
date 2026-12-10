@@ -1,0 +1,42 @@
+{
+	admin off
+	auto_https off
+}
+
+:{$PORT} {
+	# Unauthenticated liveness probe for Railway's healthcheck.
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	# Everything else (frontend and proxied backend) requires the password.
+	handle {
+		basic_auth {
+			{$LUNAR_AUTH_USER} {$LUNAR_AUTH_HASH}
+		}
+
+		handle /api/* {
+			reverse_proxy {$LUNAR_BACKEND_URL} {
+				# Stream SSE / LLM tokens straight through; no buffering, no timeout.
+				flush_interval -1
+				transport http {
+					dial_timeout 10s
+					response_header_timeout 0
+					read_timeout 0
+					write_timeout 0
+				}
+			}
+		}
+
+		handle /media/* {
+			reverse_proxy {$LUNAR_BACKEND_URL}
+		}
+
+		handle {
+			root * /srv
+			encode zstd gzip
+			try_files {path} /index.html
+			file_server
+		}
+	}
+}
